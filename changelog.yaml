@@ -15,6 +15,7 @@ versions:
         - Add geometry_ssh_hostname function, shown in the prompt only during ssh sessions
       fixed:
         - Fix right prompt being erased on the initial prompt when precmd hooks run again while a previous async render is still in flight (e.g. with zsh-defer)
+        - Fix a superseded async right-prompt render overwriting a newer one, and leaking its file descriptor, when precmd runs again before it finishes
 
   - version: 3.0.0
     date: 2026-09-01
