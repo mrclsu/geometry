@@ -115,17 +115,38 @@ geometry::wrap() {
   builtin echo "${(ej.${GEOMETRY_SEPARATOR:- }.)outputs}"
 }
 
+# Stop watching an async rprompt fd and close it. Safe to call on an fd that
+# is already closed or invalid.
+geometry::rprompt::close() {
+  local fd=$1
+  [[ -n "$fd" ]] || return 0
+  builtin zle -F "$fd" 2>/dev/null
+  { exec {fd}<&- } 2>/dev/null
+  [[ "$GEOMETRY_ASYNC_FD" == "$fd" ]] && GEOMETRY_ASYNC_FD=
+  return 0
+}
+
 geometry::rprompt::set() {
-  if [[ -z "$2" || "$2" == "hup" ]]; then
-    read -r -u "$GEOMETRY_ASYNC_FD" RPROMPT
+  # Always read from the fd zle reports ($1), never from the global
+  # GEOMETRY_ASYNC_FD: precmd may run again while a previous async job is
+  # still in flight (e.g. zsh-defer re-runs precmd hooks on first zle idle),
+  # and the global then points at the newer job's fd.
+  local fd=$1 line
+  # On EOF read fails; keep the current RPROMPT and skip the redraw so a
+  # previously drawn right prompt is not blanked.
+  if [[ -z "$2" || "$2" == "hup" ]] && read -r -u "$fd" line; then
+    RPROMPT=$line
     builtin zle reset-prompt
-    exec {1}<&-
   fi
-  builtin zle -F "$1"
+  # Close on every path (including err/nval) so fds are never leaked.
+  geometry::rprompt::close "$fd"
 }
 
 geometry::rprompt() {
-  builtin typeset -g GEOMETRY_ASYNC_FD=
+  builtin typeset -g GEOMETRY_ASYNC_FD
+  # Cancel a job still in flight from an earlier precmd run, so its stale
+  # output can't land after (and overwrite) the result of this run.
+  geometry::rprompt::close "$GEOMETRY_ASYNC_FD"
   RPROMPT=
   exec {GEOMETRY_ASYNC_FD}< <(geometry::wrap $PWD $GEOMETRY_RPROMPT)
   builtin zle -F "$GEOMETRY_ASYNC_FD" geometry::rprompt::set
